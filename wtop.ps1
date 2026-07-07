@@ -56,6 +56,7 @@ $script:gpuHistories = @{}
 $script:paused = $false
 $script:refreshMs = [math]::Max(200, $RefreshMs)
 $script:HistoryMax = 300
+$script:lastFrameSize = $null
 
 # First sample establishes deltas for rate-based counters (CPU/disk IO/per-process CPU on
 # Linux); throw it away.
@@ -103,7 +104,20 @@ function Show-Frame {
         Paused    = $script:paused
     }
     $frame = Format-WtopFrame -Metrics $Metrics -Options $options
-    [Console]::Out.Write("`e[H`e[J" + $frame)
+
+    # Clearing the whole screen before every redraw (`e[H`e[J) blanks it for a moment
+    # before the new frame lands, which reads as a visible flicker/dark-blip on slower
+    # terminals (esp. Windows conhost). Instead, home the cursor and overwrite in place,
+    # then erase only what's left over past the new frame's extent (e.g. one frame had
+    # more processes/GPUs than the next). Only do a full clear on resize, since stale
+    # content at old column offsets could otherwise survive an overwrite.
+    $sizeChanged = (-not $script:lastFrameSize) -or
+        ($script:lastFrameSize.Width -ne $size.Width) -or
+        ($script:lastFrameSize.Height -ne $size.Height)
+    $script:lastFrameSize = $size
+
+    $clearPrefix = if ($sizeChanged) { "`e[2J`e[H" } else { "`e[H" }
+    [Console]::Out.Write($clearPrefix + $frame + "`e[0J")
 }
 
 function Read-PendingKeys {
