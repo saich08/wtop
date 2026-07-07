@@ -21,6 +21,14 @@ function Enable-WtopAnsiSupport {
     if (-not $IsWindows) { return }
 
     try {
+        # The console's output codepage defaults to a legacy OEM/ANSI codepage on many
+        # Windows hosts. Bars only use U+2588/U+2591, which happen to also exist in
+        # codepage 437 and so render fine, but the sparkline's eighth-block glyphs
+        # (U+2581-2587) don't - they silently become "?". Force UTF-8 so all of them render.
+        [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+    } catch { }
+
+    try {
         $sig = @'
 using System;
 using System.Runtime.InteropServices;
@@ -139,24 +147,48 @@ function New-WtopSparkline {
     <#
       Renders a history array (values 0-100) as a compact block-character sparkline,
       most recent sample on the right. Pads with blanks on the left if history is short.
+
+      With -Height > 1, stacks multiple rows of eighth-block resolution on top of each
+      other so a value can fill several full rows plus a partial top row, for a taller
+      graph. Returns an array of strings, one per row, ordered top row first - callers
+      that just want the classic single-line sparkline can ignore Height (default 1)
+      and index into [0].
     #>
     param(
         [Parameter(Mandatory)][AllowEmptyCollection()][double[]]$History,
-        [Parameter(Mandatory)][int]$Width
+        [Parameter(Mandatory)][int]$Width,
+        [int]$Height = 1
     )
     $take = $History
     if ($take.Count -gt $Width) {
         $take = $take[($take.Count - $Width)..($take.Count - 1)]
     }
     $pad = $Width - $take.Count
-    $sb = [System.Text.StringBuilder]::new()
-    if ($pad -gt 0) { [void]$sb.Append(' ', $pad) }
-    foreach ($v in $take) {
+    $levelsPerRow = $script:SparkChars.Count
+    $totalLevels = $Height * $levelsPerRow
+
+    $fillLevels = foreach ($v in $take) {
         $clamped = [math]::Max(0, [math]::Min(100, $v))
-        $idx = [int][math]::Floor(($clamped / 100.0) * ($script:SparkChars.Count - 1))
-        [void]$sb.Append($script:SparkChars[$idx])
+        [int][math]::Round(($clamped / 100.0) * $totalLevels)
     }
-    return $sb.ToString()
+
+    $rows = [System.Collections.Generic.List[string]]::new()
+    for ($r = $Height - 1; $r -ge 0; $r--) {
+        $sb = [System.Text.StringBuilder]::new()
+        if ($pad -gt 0) { [void]$sb.Append(' ', $pad) }
+        foreach ($fill in $fillLevels) {
+            $rowLevel = $fill - ($r * $levelsPerRow)
+            if ($rowLevel -le 0) {
+                [void]$sb.Append(' ')
+            } elseif ($rowLevel -ge $levelsPerRow) {
+                [void]$sb.Append($script:SparkChars[$levelsPerRow - 1])
+            } else {
+                [void]$sb.Append($script:SparkChars[$rowLevel - 1])
+            }
+        }
+        $rows.Add($sb.ToString())
+    }
+    return $rows.ToArray()
 }
 
 function Add-WtopHistorySample {

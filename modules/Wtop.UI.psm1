@@ -138,6 +138,7 @@ function Format-WtopFrame {
     $fullWidth = $Options.Width
     $width = $leftWidth
     $leftLines = [System.Collections.Generic.List[object]]::new()
+    $historyHeight = 3
 
     # ---- Header ----
     $now = Get-Date -Format 'HH:mm:ss'
@@ -159,16 +160,23 @@ function Format-WtopFrame {
     $totalBarWidth = [math]::Max(10, $width - 2 - 20)
     $totalBar = New-WtopBar -Percent $Metrics.Cpu.Total -Width $totalBarWidth
     $cpuLines.Add("Total $totalBar {0,5:N1}%" -f $Metrics.Cpu.Total)
-
-    $sparkWidth = [math]::Max(10, $width - 2 - 8)
-    $spark = New-WtopSparkline -History $Metrics.CpuHistory -Width $sparkWidth
-    $cpuLines.Add("History $spark")
     $cpuLines.Add('')
 
-    $coreBarWidth = 14
-    $cellWidth = 4 + ($coreBarWidth + 2) + 5   # "C00 " + "[bar]" + " 100%"
-    # Fixed at 2 columns per line; only drop to 1 if the terminal is too narrow to fit two.
-    $cols = if (($width - 2) -ge (2 * $cellWidth + 1)) { 2 } else { 1 }
+    # Two columns, each sized to fill roughly half the box's inner width (rather than a
+    # fixed bar width) so the core grid uses the full box instead of leaving the right
+    # half blank on wide terminals.
+    $coreCellOverhead = 9   # "C00" (3) + " " + "[bar]" + " " + "100%" (4)
+    $coreBarMin = 8
+    $innerWidth = $width - 2
+    $twoColCellWidth = [math]::Floor(($innerWidth - 1) / 2.0)
+    $twoColBarWidth = $twoColCellWidth - $coreCellOverhead
+    if ($twoColBarWidth -ge $coreBarMin) {
+        $cols = 2
+        $coreBarWidth = $twoColBarWidth
+    } else {
+        $cols = 1
+        $coreBarWidth = [math]::Max($coreBarMin, $innerWidth - $coreCellOverhead)
+    }
     $perCore = $Metrics.Cpu.PerCore
     $coreCount = $perCore.Count
     $rows = [math]::Ceiling($coreCount / [double]$cols)
@@ -185,6 +193,14 @@ function Format-WtopFrame {
             }
         }
         $cpuLines.Add(($rowCells -join ' '))
+    }
+    $cpuLines.Add('')
+
+    $sparkWidth = [math]::Max(10, $width - 2 - 8)
+    $sparkRows = New-WtopSparkline -History $Metrics.CpuHistory -Width $sparkWidth -Height $historyHeight
+    for ($i = 0; $i -lt $sparkRows.Count; $i++) {
+        $prefix = if ($i -eq 0) { 'History ' } else { '        ' }
+        $cpuLines.Add("$prefix$($sparkRows[$i])")
     }
     $leftLines.AddRange((New-WtopBoxLines -Title $cpuTitle -Width $width -ContentLines $cpuLines.ToArray()))
     $leftLines.Add('')
@@ -205,8 +221,11 @@ function Format-WtopFrame {
         $memLines.Add('SWAP  (none configured)')
     }
     $memSparkWidth = [math]::Max(10, $width - 2 - 8)
-    $memSpark = New-WtopSparkline -History $Metrics.MemHistory -Width $memSparkWidth
-    $memLines.Add("History $memSpark")
+    $memSparkRows = New-WtopSparkline -History $Metrics.MemHistory -Width $memSparkWidth -Height $historyHeight
+    for ($i = 0; $i -lt $memSparkRows.Count; $i++) {
+        $prefix = if ($i -eq 0) { 'History ' } else { '        ' }
+        $memLines.Add("$prefix$($memSparkRows[$i])")
+    }
     $leftLines.AddRange((New-WtopBoxLines -Title 'MEMORY' -Width $width -ContentLines $memLines.ToArray()))
     $leftLines.Add('')
 
@@ -264,8 +283,11 @@ function Format-WtopFrame {
 
             if ($Metrics.GpuHistories -and $Metrics.GpuHistories.ContainsKey($g.Index)) {
                 $gSparkWidth = [math]::Max(10, $width - 2 - 10)
-                $gSpark = New-WtopSparkline -History $Metrics.GpuHistories[$g.Index] -Width $gSparkWidth
-                $gpuLines.Add("  History $gSpark")
+                $gSparkRows = New-WtopSparkline -History $Metrics.GpuHistories[$g.Index] -Width $gSparkWidth -Height $historyHeight
+                for ($i = 0; $i -lt $gSparkRows.Count; $i++) {
+                    $prefix = if ($i -eq 0) { '  History ' } else { '          ' }
+                    $gpuLines.Add("$prefix$($gSparkRows[$i])")
+                }
             }
         }
     }

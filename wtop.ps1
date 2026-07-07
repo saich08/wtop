@@ -23,13 +23,13 @@
 .EXAMPLE
     ./wtop.ps1
 .EXAMPLE
-    ./wtop.ps1 -RefreshMs 1000
+    ./wtop.ps1 -RefreshMs 2000
 .EXAMPLE
     ./wtop.ps1 -Once
 #>
 [CmdletBinding()]
 param(
-    [int]$RefreshMs = 1500,
+    [int]$RefreshMs = 1000,
     [switch]$Once,
     [int]$Iterations = 0,
     [switch]$NoGpu
